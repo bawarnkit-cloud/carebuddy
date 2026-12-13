@@ -1,0 +1,127 @@
+// CareBuddy database schema (MySQL)
+// สร้างตาราง: npx prisma db push
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+model User {
+  id           Int           @id @default(autoincrement())
+  email        String        @unique @db.VarChar(191)
+  passwordHash String        @db.VarChar(100)
+  displayName  String        @db.VarChar(100)
+  createdAt    DateTime      @default(now())
+  sessions     Session[]
+  consents     Consent[]
+  moods        MoodEntry[]
+  assessments  Assessment[]
+  chatMessages ChatMessage[]
+  voiceSamples VoiceSample[]
+}
+
+// tokenHash = sha256 ของ token ในคุกกี้ (ไม่เก็บ token จริงในฐานข้อมูล)
+model Session {
+  id        Int      @id @default(autoincrement())
+  tokenHash String   @unique @db.Char(64)
+  userId    Int
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// บันทึกความยินยอมแบบต่อท้าย (ไม่แก้ของเก่า) เพื่อตรวจสอบย้อนหลังได้ตาม PDPA
+// type: health_data | chat_history | voice_data
+model Consent {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  type      String   @db.VarChar(32)
+  granted   Boolean
+  version   String   @db.VarChar(16)
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type, createdAt])
+}
+
+model MoodEntry {
+  id             Int      @id @default(autoincrement())
+  userId         Int
+  mood           String   @db.VarChar(32)
+  valence        Int
+  intensity      Int
+  noteEnc        String?  @db.Text // ข้อความเข้ารหัส AES-256-GCM
+  emotion        String?  @db.VarChar(16)
+  sentiment      String?  @db.VarChar(16)
+  sentimentScore Float?
+  createdAt      DateTime @default(now())
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+model Assessment {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  kind      String   @default("PHQ-9") @db.VarChar(16)
+  score     Int
+  severity  String   @db.VarChar(32)
+  answers   Json
+  item9     Int
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+model ChatMessage {
+  id         Int      @id @default(autoincrement())
+  userId     Int
+  role       String   @db.VarChar(16)
+  contentEnc String   @db.Text // ข้อความเข้ารหัส AES-256-GCM
+  emotion    String?  @db.VarChar(16)
+  risk       String   @default("none") @db.VarChar(8)
+  createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+// เก็บเฉพาะค่าที่วัดได้จากเสียง ไม่เก็บไฟล์เสียง
+model VoiceSample {
+  id           Int      @id @default(autoincrement())
+  userId       Int
+  durationS    Float
+  loudnessDb   Float
+  pitchHz      Float?
+  pitchVarHz   Float?
+  speechRatio  Float
+  pauses       Int
+  meanPauseS   Float
+  speakingRate Float? // ตัวอักษรต่อวินาที (ถ้ามีข้อความที่ถอดได้)
+  emotion      String?  @db.VarChar(16)
+  createdAt    DateTime @default(now())
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+// วิดีโอภาษามือไทย แสดงบนเว็บเฉพาะ verified = true
+model SignVideo {
+  id          Int       @id @default(autoincrement())
+  slug        String    @unique @db.VarChar(64)
+  title       String    @db.VarChar(200)
+  summary     String    @db.Text
+  videoUrl    String    @db.VarChar(500)
+  captionsUrl String    @db.VarChar(500)
+  transcript  String    @db.Text
+  verified    Boolean   @default(false)
+  verifiedBy  String?   @db.VarChar(200)
+  verifiedAt  DateTime?
+  sortOrder   Int       @default(0)
+}
